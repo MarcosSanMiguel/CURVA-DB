@@ -55,7 +55,7 @@
                     <h1 class="curva-media-title" id="tifo-title-text">—</h1>
 
                     <div class="curva-parent-callout" id="tifo-group-callout" onclick="goToGroupProfile()">
-                        <div class="curva-callout-sub">Documented Ultra Group &amp; Club</div>
+                        <div class="curva-callout-sub" id="tifo-callout-sub">Documented Ultra Group &amp; Club</div>
                         <div class="curva-callout-name" id="tifo-group-name">—</div>
                         <div class="curva-callout-meta" id="tifo-group-meta">—</div>
                     </div>
@@ -89,7 +89,18 @@
 
                     <div class="curva-form-group">
                         <label>Affiliated Ultra Group</label>
-                        <select id="editTifoGroup" class="curva-form-input"></select>
+                        <select id="editTifoGroup" class="curva-form-input" onchange="toggleEditTifoCustomGroup(this.value)"></select>
+                    </div>
+
+                    <div id="editTifoCustomGroupFields" style="display: none; padding: 12px 14px; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; margin-bottom: 14px;">
+                        <div class="curva-form-group">
+                            <label>Ultra Group Name</label>
+                            <input type="text" id="editTifoCustomGroup" class="curva-form-input" placeholder="e.g. Curva Sud Milano">
+                        </div>
+                        <div class="curva-form-group" style="margin-bottom: 0;">
+                            <label>Team / Club Represented</label>
+                            <input type="text" id="editTifoCustomTeam" class="curva-form-input" placeholder="e.g. AC Milan">
+                        </div>
                     </div>
 
                     <div class="curva-form-group">
@@ -730,16 +741,20 @@
                     link: safeStr(matchT.c[6]),
                     description: safeStr(matchT.c[7]),
                     thumbnailUrl: safeStr(matchT.c[8]),
-                    tags: safeStr(matchT.c[9])
+                    tags: safeStr(matchT.c[9]),
+                    team: safeStr(matchT.c[10])
                 };
 
-                parentGroup = allGroups.find(g => g.id === tifoItem.groupId) || {
-                    id: tifoItem.groupId,
-                    name: tifoItem.ultraGroup || 'Ultra Group',
-                    club: '',
-                    city: '',
-                    country: ''
-                };
+                parentGroup = tifoItem.groupId ? allGroups.find(g => g.id === tifoItem.groupId) : null;
+                if (!parentGroup) {
+                    parentGroup = {
+                        id: tifoItem.groupId,
+                        name: tifoItem.ultraGroup || tifoItem.team || 'Unlisted Group',
+                        club: tifoItem.team || '',
+                        city: '',
+                        country: ''
+                    };
+                }
 
                 renderTifoView();
                 document.getElementById('loading-state').style.display = 'none';
@@ -799,13 +814,33 @@
             }
 
             // Parent Group & Club Callout
-            const grpName = parentGroup ? parentGroup.name : (tifoItem.ultraGroup || 'Ultra Group');
-            const clubText = parentGroup && parentGroup.club ? parentGroup.club : '';
-            const locText = parentGroup && parentGroup.country ? (parentGroup.city ? `${parentGroup.city}, ${parentGroup.country}` : parentGroup.country) : '';
+            const isLinkedGroup = Boolean(tifoItem.groupId && allGroups.some(g => g.id === tifoItem.groupId));
+            const grpName = isLinkedGroup
+                ? parentGroup.name
+                : (tifoItem.ultraGroup || tifoItem.team || 'Unlisted Ultra Group');
+            const clubText = isLinkedGroup
+                ? (parentGroup && parentGroup.club ? parentGroup.club : '')
+                : (tifoItem.team || '');
+            const locText = isLinkedGroup && parentGroup && parentGroup.country
+                ? (parentGroup.city ? `${parentGroup.city}, ${parentGroup.country}` : parentGroup.country)
+                : '';
             const metaCombined = [clubText, locText].filter(Boolean).join(' · ');
 
+            const calloutEl = document.getElementById('tifo-group-callout');
+            const calloutSubEl = document.getElementById('tifo-callout-sub');
+            if (calloutEl) {
+                calloutEl.style.cursor = isLinkedGroup ? 'pointer' : 'default';
+            }
+            if (calloutSubEl) {
+                calloutSubEl.textContent = isLinkedGroup
+                    ? 'Documented Ultra Group & Club'
+                    : 'Unlisted Ultra Group & Team';
+            }
+
             document.getElementById('tifo-group-name').textContent = grpName;
-            document.getElementById('tifo-group-meta').textContent = metaCombined || 'View ultra group profile &rarr;';
+            document.getElementById('tifo-group-meta').textContent = isLinkedGroup
+                ? (metaCombined || 'View ultra group profile →')
+                : (metaCombined ? `${metaCombined} · Not in CURVA group directory` : 'Not in CURVA group directory');
 
             // Tags List
             const tagsList = document.getElementById('tifo-tags-list');
@@ -887,13 +922,23 @@
 
             const grpSelect = document.getElementById('editTifoGroup');
             if (grpSelect) {
-                grpSelect.innerHTML = allGroups.map(g => {
+                const isOther = !tifoItem.groupId || !allGroups.some(g => g.id === tifoItem.groupId);
+                const opts = allGroups.map(g => {
                     const sel = g.id === tifoItem.groupId ? 'selected' : '';
                     const sub = g.club ? `${g.club} · ${g.country}` : g.country;
                     return `<option value="${g.id}" ${sel}>${escapeHtml(g.name)} (${escapeHtml(sub)})</option>`;
                 }).join('');
+                grpSelect.innerHTML = opts + `<option value="__OTHER__" ${isOther ? 'selected' : ''}>Other (Group not in database)</option>`;
+                document.getElementById('editTifoCustomGroup').value = tifoItem.ultraGroup || '';
+                document.getElementById('editTifoCustomTeam').value = tifoItem.team || '';
+                toggleEditTifoCustomGroup(grpSelect.value);
             }
         }
+
+        window.toggleEditTifoCustomGroup = function (val) {
+            const box = document.getElementById('editTifoCustomGroupFields');
+            if (box) box.style.display = val === '__OTHER__' ? 'block' : 'none';
+        };
 
         window.cancelEditMode = function () {
             populateEditForm();
@@ -936,13 +981,20 @@
 
             const newTitle = document.getElementById('editTifoTitle').value.trim();
             const newYear = document.getElementById('editTifoYear').value.trim();
-            const newGroupId = document.getElementById('editTifoGroup').value;
+            const selectedVal = document.getElementById('editTifoGroup').value;
+            const isOther = selectedVal === '__OTHER__';
+            const newGroupId = isOther ? '' : selectedVal;
             const newDesc = document.getElementById('editTifoDesc').value.trim();
             const newLink = document.getElementById('editTifoLink').value.trim();
             const newTags = Array.from(selectedTifoTags).join(', ');
 
-            const selectedGrp = allGroups.find(g => g.id === newGroupId);
-            const newUltraGroup = selectedGrp ? selectedGrp.name : tifoItem.ultraGroup;
+            const selectedGrp = newGroupId ? allGroups.find(g => g.id === newGroupId) : null;
+            const newUltraGroup = isOther
+                ? document.getElementById('editTifoCustomGroup').value.trim()
+                : (selectedGrp ? selectedGrp.name : tifoItem.ultraGroup);
+            const newTeam = isOther
+                ? document.getElementById('editTifoCustomTeam').value.trim()
+                : (selectedGrp ? selectedGrp.club : tifoItem.team);
 
             const ytId = getYouTubeId(newLink);
             const newType = ytId ? 'YouTube Video' : 'Image URL';
@@ -952,6 +1004,7 @@
                 tifo_id: tifoItem.id,
                 group_id: newGroupId,
                 ultra_group: newUltraGroup,
+                team: newTeam,
                 tifo_title: newTitle,
                 year: newYear,
                 media_type: newType,
@@ -972,12 +1025,19 @@
                 tifoItem.year = newYear;
                 tifoItem.groupId = newGroupId;
                 tifoItem.ultraGroup = newUltraGroup;
+                tifoItem.team = newTeam;
                 tifoItem.type = newType;
                 tifoItem.description = newDesc;
                 tifoItem.link = newLink;
                 tifoItem.thumbnailUrl = autoThumb;
                 tifoItem.tags = newTags;
-                parentGroup = selectedGrp || parentGroup;
+                parentGroup = selectedGrp || {
+                    id: '',
+                    name: newUltraGroup || newTeam || 'Unlisted Group',
+                    club: newTeam || '',
+                    city: '',
+                    country: ''
+                };
 
                 renderTifoView();
                 alert('Tifo item updated successfully.');

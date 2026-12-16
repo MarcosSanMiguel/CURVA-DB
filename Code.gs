@@ -554,32 +554,35 @@ function createTifoItem(p) {
   const groupId = String(p.groupId || p.group_id || "").trim();
   let ultraGroup = String(p.ultraGroup || p.ultra_group || "").trim();
 
-  // If ultraGroup wasn't passed directly, look it up by groupId from Groups sheet
-  if (!ultraGroup && groupId) {
+  // If ultraGroup or team wasn't passed directly, look it up by groupId from Groups sheet
+  let team = String(p.team || p.club || "").trim();
+  if (groupId && (!ultraGroup || !team)) {
     const groupsSheet = ss.getSheetByName("Groups");
     if (groupsSheet) {
       const gData = groupsSheet.getDataRange().getValues();
       for (let i = 1; i < gData.length; i++) {
         if (String(gData[i][0]).trim() === groupId) {
-          ultraGroup = String(gData[i][1]).trim();
+          if (!ultraGroup) ultraGroup = String(gData[i][1]).trim();
+          if (!team) team = String(gData[i][2]).trim();
           break;
         }
       }
     }
   }
 
+  const idPrefix = groupId ? `${groupId}_TIF_` : "STANDALONE_TIF_";
   let maxIndex = 0;
   if (lastRow > 1) {
     const ids = sheet.getRange(2, 1, lastRow - 1, 1).getValues().flat();
     ids.forEach(id => {
-      if (typeof id === "string" && id.startsWith(groupId + "_TIF_")) {
-        const num = parseInt(id.replace(groupId + "_TIF_", ""), 10);
+      if (typeof id === "string" && id.startsWith(idPrefix)) {
+        const num = parseInt(id.replace(idPrefix, ""), 10);
         if (!isNaN(num) && num > maxIndex) maxIndex = num;
       }
     });
   }
 
-  const tifoId = `${groupId}_TIF_${String(maxIndex + 1).padStart(3, "0")}`;
+  const tifoId = `${idPrefix}${String(maxIndex + 1).padStart(3, "0")}`;
 
   // Gracefully handle YouTube vs Image URL
   let mediaLink = String(p.mediaLink || p.media_link || "").trim();
@@ -613,7 +616,8 @@ function createTifoItem(p) {
     mediaLink,
     desc,
     thumbUrl,
-    tags
+    tags,
+    team
   ]);
 
   return { status: "success", tifoId: tifoId, tifo_id: tifoId };
@@ -945,6 +949,7 @@ function batchUpdateTifos(updates) {
   const descCol = headers.indexOf("description");
   const thumbCol = headers.indexOf("thumbnail_url");
   const tagsCol = headers.indexOf("tags");
+  const teamCol = headers.indexOf("team");
 
   const rowMap = {};
   for (let r = 1; r < data.length; r++) {
@@ -979,6 +984,9 @@ function batchUpdateTifos(updates) {
       if (tThumb !== undefined && thumbCol !== -1) sheet.getRange(rowNum, thumbCol + 1).setValue(tThumb);
 
       if (u.tags !== undefined && tagsCol !== -1) sheet.getRange(rowNum, tagsCol + 1).setValue(u.tags);
+
+      const tTeam = u.team !== undefined ? u.team : u.club;
+      if (tTeam !== undefined && teamCol !== -1) sheet.getRange(rowNum, teamCol + 1).setValue(tTeam);
       count++;
     }
   });
@@ -1069,7 +1077,8 @@ function initTifosSheet() {
     "media_link",
     "description",
     "thumbnail_url",
-    "tags"
+    "tags",
+    "team"
   ];
 
   if (!sheet) {
